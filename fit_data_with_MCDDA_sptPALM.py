@@ -65,8 +65,10 @@ def fit_data_with_MCDDA_sptPALM(D_track_length_matrix, sim_input, input_paramete
     if sim_input['perform_fitting']:
         number_states = sim_input['species'][ii]['#_states']
         number_rates = len(start_values_fitting) - number_states
-        # Relative steps for the derivatives: large enough to move a visible number
-        # of tracks to another bin, small enough not to blur the minimum
+        # Derivatives from large steps to both sides (+-30 %): with small ones, the
+        # counting noise of the simulation hides the change and the fit stops early.
+        # The errors of the parameters can't be taken from the Jacobian for the same
+        # reason: repeat the fit with other values of 'random_seed' and start values.
         res = least_squares(def_residuals,
                             start_values_fitting,
                             method = 'trf', # options trf, dogbox ('dogbox' tends to stop early here)
@@ -74,17 +76,16 @@ def fit_data_with_MCDDA_sptPALM(D_track_length_matrix, sim_input, input_paramete
                             args=(sim_input,experimental_data),
                             loss = 'linear', # cauchy: crap; soft_l1
                             x_scale = [1]*number_states + [50]*number_rates,
-                            diff_step = [0.1]*number_states + [0.1]*number_rates,
+                            jac = '3-point',
+                            diff_step = 0.3,
                             # max_nfev = 10,
                             verbose=2)
         shiftX = res.x
-        standard_errors = fit_standard_errors(res, lower_bounds, upper_bounds)
 
         out_final_fit = fitFunc(shiftX, sim_input)
     else:
         out_final_fit = {}
         shiftX = {}
-        standard_errors = {}
         
     plot_MCDDA_histograms(D_track_length_matrix,
                               D_track_length_matrix_normalized,
@@ -93,27 +94,7 @@ def fit_data_with_MCDDA_sptPALM(D_track_length_matrix, sim_input, input_paramete
                               out_final_fit,
                               input_parameter,
                               shiftX,
-                              start_values_fitting,
-                              standard_errors)
-
-def fit_standard_errors(res, lower_bounds, upper_bounds):
-    """
-    Approximate standard errors from the Jacobian and the residuals at the solution.
-    Not a number for a parameter that ended at a bound (it was not free) and for
-    all of them if the data cannot tell them apart. The bins are treated as equally
-    precise, so take the values as an indication; repeating the fit with another
-    'random_seed' or on resampled tracks is the better test.
-    """
-    span = np.asarray(upper_bounds) - np.asarray(lower_bounds)
-    free = ((res.x - lower_bounds) > 1e-3 * span) & ((upper_bounds - res.x) > 1e-3 * span)
-    errors = np.full(len(res.x), np.nan)
-    J = res.jac[:, free]
-    used = np.any(res.jac != 0, axis=1)  # empty bins carry no information
-    dof = np.count_nonzero(used) - np.count_nonzero(free)
-    if J.shape[1] and dof > 0 and np.linalg.matrix_rank(J) == J.shape[1]:
-        cov = np.linalg.inv(J.T @ J) * np.sum(res.fun ** 2) / dof
-        errors[free] = np.sqrt(np.diag(cov))
-    return errors
+                              start_values_fitting)
 
 def plot_MCDDA_histograms(D_track_length_matrix,
                           D_track_length_matrix_normalized,
@@ -122,8 +103,7 @@ def plot_MCDDA_histograms(D_track_length_matrix,
                           out_final_fit,
                           input_parameter,
                           shiftX,
-                          start_values_fitting,
-                          standard_errors):
+                          start_values_fitting):
     # Define the histogram edges for diffusion coefficients
     edges = D_track_length_matrix['Bins']
 
@@ -203,7 +183,6 @@ def plot_MCDDA_histograms(D_track_length_matrix,
     if sim_input['perform_fitting']:
         print(f"Sum of squares: {round(sum_of_squares/len(sim_input['tracklengths_steps']),4)}")
         print(f"Final parameters D_s and k_s: {np.round(shiftX,2)}")
-        print(f"Approximate standard errors: {np.round(standard_errors,2)}")
         print(f"Initial guesses: {np.round(start_values_fitting,2)}")
         print(f"Loc error (µm): {np.round(sim_input['loc_error'],4)}")
 
