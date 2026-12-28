@@ -25,8 +25,14 @@ def rate_matrix(number_states, rates):
     """Matrix K with K[i, j] = rate (1/s) from state i to state j; diagonal zero."""
     if number_states not in _TRANSITIONS:
         raise ValueError("Only 1 to 4 states are supported!")
+    transitions = _TRANSITIONS[number_states]
+    # A single state has no rates; what is entered there (e.g. a 0) is not used
+    if number_states > 1 and len(rates) != len(transitions):
+        names = ', '.join('k' + 'ABCD'[i] + 'ABCD'[j] for i, j in transitions)
+        raise ValueError(f"{number_states} states need {len(transitions)} rates ({names}), "
+                         f"but {len(rates)} were given. Use 0 for a transition that does not occur.")
     K = np.zeros((number_states, number_states))
-    for (i, j), k in zip(_TRANSITIONS[number_states], rates):
+    for (i, j), k in zip(transitions, rates):
         K[i, j] = k
     return K
 

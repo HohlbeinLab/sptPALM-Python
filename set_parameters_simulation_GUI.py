@@ -104,6 +104,9 @@ def set_parameters_simulation_GUI(sim_input=None):
         dpi_entry.delete(0, tk.END)
         dpi_entry.insert(0, new_sim_input['dpi'])
 
+        # No field in the GUI; older files have no seed
+        sim_input['random_seed'] = new_sim_input.get('random_seed')
+
         # Update species in the SpeciesManager
         species_manager.load_species_data(new_sim_input['species'])
 

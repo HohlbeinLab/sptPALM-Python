@@ -89,6 +89,26 @@ def test_free_diffusion_and_localisation_error():
     D, _ = quiet(diff_coeffs_from_tracks_fast, tracks, sim_input)
     shift = D.drop_duplicates('track_id')['D_coeff'].mean() - D_mean
     assert np.isclose(shift, 0.035 ** 2 / 0.01)
+    # and the per-track function gives the same values, with and without it
+    for switch in (True, False):
+        sim_input['correct_diff_calc_loc_error'] = switch
+        D, _ = quiet(diff_coeffs_from_tracks_fast, tracks, sim_input)
+        per_track = diff_coeffs_per_track(tracks, sim_input).set_index('track_id')['diff_coeffs_filtered']
+        same = D.drop_duplicates('track_id').set_index('track_id')['D_coeff'].reindex(per_track.index)
+        in_range = same.notna()
+        assert in_range.sum() > 10000
+        assert np.allclose(per_track[in_range].astype(float), same[in_range].astype(float))
+
+
+def test_wrong_number_of_rates_is_refused():
+    for number_states, rates in ((2, [10]), (3, [10, 20]), (3, [10, 20, 30, 40]), (4, [10] * 5), (4, [10] * 7)):
+        try:
+            rate_matrix(number_states, rates)
+        except ValueError:
+            continue
+        raise AssertionError(f'{number_states} states with {len(rates)} rates were accepted')
+    # one state: rates are not used, files may contain some
+    assert np.array_equal(rate_matrix(1, [0, 0]), [[0]])
 
 
 def test_frames_are_consecutive():
