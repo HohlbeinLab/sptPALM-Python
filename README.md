@@ -154,6 +154,7 @@ To simulate distributions of diffusion coefficients, the following functions are
 | *set_parameters_simulation.py* | Function for setting all parameters|
 | *initiate_simulation.py*  | Function for setting all starting positions, starting states etc | 
 | *diffusion_simulation.py* | Function for moving particles and checking for state changes|
+| *state_transitions.py* | Helper functions of the two above: which state comes next, and when|
 | *diff_coeffs_from_tracks_fast.py* |  Function to calculate diffusion coefficients for different track lengths|
 | *plot_diff_histograms_tracklength_resolved.py* | Function for plotting the data|
 

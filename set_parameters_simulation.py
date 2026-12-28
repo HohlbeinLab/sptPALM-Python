@@ -38,6 +38,7 @@ def set_parameters_simulation():
     # Timing parameters
     'frametime': float(0.01),  # (s) frame time in seconds, default: 0.01
     'oversampling': int(10),  # oversampling factor for the frametime
+    'random_seed': None,  # integer: same result every time; None: different every time (the fit then uses 1)
     
     # Fitting and plotting options
     'perform_fitting': True,  # Whether to perform fitting or not

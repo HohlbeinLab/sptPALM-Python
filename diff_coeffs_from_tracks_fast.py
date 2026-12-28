@@ -76,7 +76,10 @@ def diff_coeffs_from_tracks_fast(tracks, para):
     #     print('log error connection = 0')
     #     loc_error_correction = 0
 
-    loc_error_correction =  (para['loc_error'] ** 2)/para['frametime']
+    # (simulation settings have a switch for it, 'correct_diff_calc_loc_error')
+    loc_error_correction = 0
+    if para.get('correct_diff_calc_loc_error', True):
+        loc_error_correction = (para['loc_error'] ** 2)/para['frametime']
     tracks_data['D_coeff'] = tracks_data['MSD'] / (4 * para['frametime']) - loc_error_correction
 
     # Create the histogram of diffusion coefficients as a function of track lengths
@@ -97,11 +100,13 @@ def diff_coeffs_from_tracks_fast(tracks, para):
     else:
         D_track_length_matrix.loc[:, 'Bins'] = edges
     
+    # One row per track: every localisation carries the D_coeff of its track, which
+    # must be counted only once
+    per_track = tracks_data.drop_duplicates('track_id')
     for i, track_len in enumerate(para['tracklengths_steps']):
-        # Use idx_track_ids to prevent counting diffusion coefficients several times
-        idx = tracklength_counts.index[tracklength_counts[:] == track_len + 1].tolist()
-        if idx:
-            hist, _ = np.histogram(tracks_data.loc[idx, 'D_coeff'], D_track_length_matrix.loc[:, 'Bins'])
+        D_coeffs = per_track.loc[per_track['#_locs'] == track_len + 1, 'D_coeff']
+        if len(D_coeffs):
+            hist, _ = np.histogram(D_coeffs, D_track_length_matrix.loc[:, 'Bins'])
             D_track_length_matrix.loc[D_track_length_matrix.index[:-1], track_len] = hist
 
     # breakpoint()
