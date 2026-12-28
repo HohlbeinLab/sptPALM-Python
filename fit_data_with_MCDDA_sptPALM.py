@@ -16,13 +16,12 @@ import matplotlib.pyplot as plt
 import math
 import os
 from scipy.optimize import least_squares
-from scipy.stats import chi2
 from initiate_simulation import initiate_simulation
 from diffusion_simulation import diffusion_simulation
 from diff_coeffs_from_tracks_fast import diff_coeffs_from_tracks_fast
 
 def fit_data_with_MCDDA_sptPALM(D_track_length_matrix, sim_input, input_parameter):
-    print("\nRun diff_coeffs_from_tracks_fast.py")
+    print("\nRun fit_data_with_MCDDA_sptPALM.py")
 
     # Check if fitting is supported for multiple species
     if sim_input['#_species'] > 1 and sim_input['perform_fitting']:
@@ -31,6 +30,11 @@ def fit_data_with_MCDDA_sptPALM(D_track_length_matrix, sim_input, input_paramete
         sim_input['perform_fitting']=False
         
     ii = sim_input['species_to_select']  # Index for species
+
+    # Every simulation of the fit uses the same random numbers. Otherwise two
+    # simulations differ by their noise and not by their parameters.
+    if sim_input.get('random_seed') is None:
+        sim_input['random_seed'] = 1
 
     # Temporarily set displayFigures to False
     sim_input['display_figures'] = False
@@ -52,89 +56,32 @@ def fit_data_with_MCDDA_sptPALM(D_track_length_matrix, sim_input, input_paramete
     # Initial output
     out_initial_guess = fitFunc(start_values_fitting, sim_input)
     
-    def fitFunc_1D(xdata, params, sim_input):
-        """ 
-        Simulation function using params to simulate the output, 
-        ignoring xdata here for now.
-        """
-        ii = sim_input['species_to_select'] 
-   
-        if sim_input['species'][ii]['#_states'] == 1:
-            sim_input['species'][ii]['diff_quot'] = np.array(params[0:1])
-        elif sim_input['species'][ii]['#_states'] == 2:
-            sim_input['species'][ii]['diff_quot'] = np.array(params[0:2]) 
-            sim_input['species'][ii]['rates'] = params[2:4]
-        elif sim_input['species'][ii]['#_states'] >= 3:
-            sim_input['species'][ii]['diff_quot'] = np.array(params[0:3]) 
-            sim_input['species'][ii]['rates'] = params[3:9]
-        
-        # Run the simulation
-        particleData, sim_input = initiate_simulation(sim_input)
-        _, tracks = diffusion_simulation(sim_input, particleData)
-    
-        # Calculate diffusion coefficients and flatten the matrix
-        sorted_tracks = tracks.sort_values(by=['track_id', 'frame'])
-        _, D_track_length_matrix = diff_coeffs_from_tracks_fast(sorted_tracks, sim_input)
-   
-        # Normalize and linearize the matrix
-        D_track_length_matrix.loc[:, list(sim_input['tracklengths_steps'])] /= np.sum(D_track_length_matrix.loc[:, list(sim_input['tracklengths_steps'])], axis=0)
-        linearized_array = D_track_length_matrix.values.ravel()
-
-        return linearized_array
-    
     def def_residuals(params, sim_input, ground_truth):
-        """Residual function for least_squares"""
-        simulated_data = fitFunc_1D(None, params, sim_input)  # Simulate using params
-        residuals = simulated_data - ground_truth  # Return the difference
-        return residuals
-
+        """Residual function for least_squares: simulation with params minus data"""
+        return fitFunc(params, sim_input).values.ravel() - ground_truth
 
     # Options for curve fitting (using scipy's least_squares)
     experimental_data = D_track_length_matrix_normalized.values.ravel()
     if sim_input['perform_fitting']:
-        if sim_input['species'][ii]['#_states'] == 1:
-            res = least_squares(def_residuals, 
-                             start_values_fitting,
-                             method = 'dogbox', # options trf, dogbox
-                             bounds=(lower_bounds, upper_bounds),
-                             args=(sim_input,experimental_data),
-                             loss = 'linear', # cauchy: crap; soft_l1
-                             x_scale = [1],
-                             diff_step = [0.5],
-                             # max_nfev = 10,
-                             verbose=2)     
-        elif sim_input['species'][ii]['#_states'] == 2:
-            res = least_squares(def_residuals, 
+        number_states = sim_input['species'][ii]['#_states']
+        number_rates = len(start_values_fitting) - number_states
+        # Derivatives from large steps to both sides (+-30 %): with small ones, the
+        # counting noise of the simulation hides the change and the fit stops early.
+        # The errors of the parameters can't be taken from the Jacobian for the same
+        # reason: repeat the fit with other values of 'random_seed' and start values.
+        res = least_squares(def_residuals,
                             start_values_fitting,
-                            method = 'dogbox', # options trf, dogbox
+                            method = 'trf', # options trf, dogbox ('dogbox' tends to stop early here)
                             bounds=(lower_bounds, upper_bounds),
                             args=(sim_input,experimental_data),
                             loss = 'linear', # cauchy: crap; soft_l1
-                            x_scale = [1,1,0.1, 0.1],
-                            diff_step = [0.1, 0.5, 25, 25],
+                            x_scale = [1]*number_states + [50]*number_rates,
+                            jac = '3-point',
+                            diff_step = 0.3,
                             # max_nfev = 10,
-                            verbose=2) #,callback=callback_func
-        elif sim_input['species'][ii]['#_states'] >= 3:
-            res = least_squares(def_residuals, 
-                             start_values_fitting,
-                             method = 'dogbox', # options trf, dogbox
-                             bounds=(lower_bounds, upper_bounds),
-                             args=(sim_input,experimental_data),
-                             loss = 'linear', # cauchy: crap; soft_l1
-                             x_scale = [1,1,1,0.1, 0.1, 0.1, 0.1, 0.1, 0.1],
-                             diff_step = [0.1, 0.1, 0.5, 25, 25, 25, 25, 25, 25],
-                             # max_nfev = 10,
-                             verbose=2) #,callback=callback_func       
-            
+                            verbose=2)
         shiftX = res.x
 
-        # # Calculate 95% confidence interval (using jacobian and residuals)
-        # residuals = res.fun
-        # _, s, VT = np.linalg.svd(res.jac, full_matrices=False)
-        # threshold = np.finfo(float).eps * max(res.jac.shape) * s[0]
-        # s = s[s > threshold]
-        # pcov = np.dot(VT.T / s**2, VT)
-        # confidenceInterval = np.sqrt(np.diag(pcov)) * chi2.ppf(0.95, df=len(residuals))
         out_final_fit = fitFunc(shiftX, sim_input)
     else:
         out_final_fit = {}
@@ -243,16 +190,12 @@ def fitFunc(start_values_fitting, sim_input):
     """ Sub-function for fitting """   
     print("...Sub-function for fitting...")
     ii = sim_input['species_to_select'] 
-    if sim_input['species'][ii]['#_states'] == 1:
-        # Python: to get the first two values use 0:2 not 0:1
-        sim_input['species'][ii]['diff_quot'] = np.array(start_values_fitting[0:1]) 
-    elif sim_input['species'][ii]['#_states'] == 2:
-        sim_input['species'][ii]['diff_quot'] = np.array(start_values_fitting[0:2]) 
-        sim_input['species'][ii]['rates'] = start_values_fitting[2:4]
-    elif sim_input['species'][ii]['#_states'] >= 3:
-        sim_input['species'][ii]['diff_quot'] = np.array(start_values_fitting[0:3])
-        sim_input['species'][ii]['rates'] = start_values_fitting[3:9]
-    
+    # Parameters: one diffusion coefficient per state, followed by the rates
+    number_states = sim_input['species'][ii]['#_states']
+    sim_input['species'][ii]['diff_quot'] = np.array(start_values_fitting[:number_states])
+    if number_states > 1:
+        sim_input['species'][ii]['rates'] = np.array(start_values_fitting[number_states:])
+
     # Call the simulation initialization function
     particleData, sim_input = initiate_simulation(sim_input)
 

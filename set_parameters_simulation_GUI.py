@@ -104,6 +104,9 @@ def set_parameters_simulation_GUI(sim_input=None):
         dpi_entry.delete(0, tk.END)
         dpi_entry.insert(0, new_sim_input['dpi'])
 
+        # No field in the GUI; older files have no seed
+        sim_input['random_seed'] = new_sim_input.get('random_seed')
+
         # Update species in the SpeciesManager
         species_manager.load_species_data(new_sim_input['species'])
 
@@ -128,6 +131,7 @@ def set_parameters_simulation_GUI(sim_input=None):
             # Timing parameters
             'frametime': float(frametime_entry.get()),  # (s) frame time in seconds, default: 0.02
             'oversampling': int(oversampling_entry.get()),  # (s) factor by whoch framtetime is oversampled
+            'random_seed': sim_input.get('random_seed'),  # no field in the GUI, see set_parameters_simulation.py
             
             # Fitting and plotting options
             'perform_fitting': bool(perform_fitting_var.get()),  # Whether to perform fitting or not

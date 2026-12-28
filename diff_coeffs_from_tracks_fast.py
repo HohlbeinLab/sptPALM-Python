@@ -76,8 +76,7 @@ def diff_coeffs_from_tracks_fast(tracks, para):
     #     print('log error connection = 0')
     #     loc_error_correction = 0
 
-    loc_error_correction =  (para['loc_error'] ** 2)/para['frametime']
-    tracks_data['D_coeff'] = tracks_data['MSD'] / (4 * para['frametime']) - loc_error_correction
+    tracks_data['D_coeff'] = tracks_data['MSD'] / (4 * para['frametime']) - loc_error_correction(para)
 
     # Create the histogram of diffusion coefficients as a function of track lengths
     if para['plot_option_axes'] == 'logarithmic':
@@ -97,11 +96,13 @@ def diff_coeffs_from_tracks_fast(tracks, para):
     else:
         D_track_length_matrix.loc[:, 'Bins'] = edges
     
+    # One row per track: every localisation carries the D_coeff of its track, which
+    # must be counted only once
+    per_track = tracks_data.drop_duplicates('track_id')
     for i, track_len in enumerate(para['tracklengths_steps']):
-        # Use idx_track_ids to prevent counting diffusion coefficients several times
-        idx = tracklength_counts.index[tracklength_counts[:] == track_len + 1].tolist()
-        if idx:
-            hist, _ = np.histogram(tracks_data.loc[idx, 'D_coeff'], D_track_length_matrix.loc[:, 'Bins'])
+        D_coeffs = per_track.loc[per_track['#_locs'] == track_len + 1, 'D_coeff']
+        if len(D_coeffs):
+            hist, _ = np.histogram(D_coeffs, D_track_length_matrix.loc[:, 'Bins'])
             D_track_length_matrix.loc[D_track_length_matrix.index[:-1], track_len] = hist
 
     # breakpoint()
@@ -191,6 +192,14 @@ def calculate_MSD(df, col_name1, col_name2, group_size, frame_col='frame', track
     return MSD
 
 
+def loc_error_correction(para):
+    """What the localisation error adds to a diffusion coefficient (um^2/s), to be subtracted.
+    Zero if the switch 'correct_diff_calc_loc_error' of the simulation settings is off."""
+    if not para.get('correct_diff_calc_loc_error', True):
+        return 0
+    return para['loc_error'] ** 2 / para['frametime']
+
+
 def diff_coeffs_per_track(tracks, para, locs_min=None, locs_max=None):
     """One diffusion coefficient per track (for single-cell & combined analyses).
 
@@ -215,7 +224,6 @@ def diff_coeffs_per_track(tracks, para, locs_min=None, locs_max=None):
     locs_max = int(para['tracklength_locs_max']) if locs_max is None else int(locs_max)
     track_memory = int(para.get('track_memory', 0))
     frametime = para['frametime']
-    loc_error = para['loc_error']
 
     # Order so each track's localisations are contiguous and in time order.
     df = tracks.sort_values(['track_id', 'frame']).copy()
@@ -241,7 +249,7 @@ def diff_coeffs_per_track(tracks, para, locs_min=None, locs_max=None):
     msd_per_track = sq.groupby(trunc['track_id']).mean()
 
     # Diffusion coefficient with localisation-error correction.
-    diff_coeffs = msd_per_track / (4 * frametime) - (loc_error ** 2) / frametime
+    diff_coeffs = msd_per_track / (4 * frametime) - loc_error_correction(para)
 
     # Keep only tracks with at least locs_min localisations.
     keep = locs.index[locs >= locs_min]
