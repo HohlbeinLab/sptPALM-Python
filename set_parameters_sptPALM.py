@@ -120,7 +120,7 @@ def set_parameters_sptPALM():
     ]
 
     input_parameter['condition_names'] = ['Cas12a_scrambled']
-    input_parameter['condition_files'] = [0]  # refers to the order of files defined above
+    input_parameter['condition_files'] = [[0]]  # refers to the order of files defined above
  
   
     # # Directory containing your data

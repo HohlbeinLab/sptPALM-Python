@@ -141,7 +141,7 @@ def randomize_label_image(label_img, seed=0):
     Parameters
     ----------
     label_img : np.ndarray
-        Integer label image (0 = background).
+        Label image with whole numbers (0 = background).
     seed : int, optional
         Seed for the deterministic shuffle. The default is 0.
 
@@ -152,6 +152,7 @@ def randomize_label_image(label_img, seed=0):
         unchanged (so display normalisation is unaffected); only their spatial
         assignment differs.
     """
+    label_img = np.asarray(label_img).astype(int)  # the watershed macro saves 32-bit floats
     labels = np.unique(label_img)
     labels = labels[labels != 0]
     if labels.size == 0:

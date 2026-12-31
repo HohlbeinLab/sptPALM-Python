@@ -82,7 +82,7 @@ def combine_analysed_data_sptPALM(data=None, input_parameter=None):
 
         # breakpoint()
         # Check whether data is loaded that doesn't exist
-        if max(comb_data['condition_files'][ff]) > comb_data['#_movies_loaded']:
+        if max(comb_data['condition_files'][ff]) >= comb_data['#_movies_loaded']:  # movies are counted from 0
             raise ValueError('Please check: You are trying to load a non-existing movie!')
 
         # For each movie per condition
@@ -110,7 +110,7 @@ def combine_analysed_data_sptPALM(data=None, input_parameter=None):
             
             tmp_tracks_table = pd.concat([tmp_tracks_table, tmp_tracks], ignore_index=True)  # append diffcoefficients
             
-            tmp_max_track_id = max(tmp_tracks_table['track_id'])  # tmp_id for shifting track_id
+            tmp_max_track_id = max(tmp_tracks_table['track_id']) + 1  # track_id starts at 0 in every movie
             tmp_max_frame = max(tmp_tracks_table['frame'])  # tmp_id for shifting frame_id
             
         # Store important variables

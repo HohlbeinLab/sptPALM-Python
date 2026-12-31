@@ -67,7 +67,7 @@ def plot_tracks_in_cells(para):
 
     # Plot valid tracks for each valid cell
     for cc in range(len(para['scta_table'])):
-        if para['scta_table']['#tracks (filtered for #tracks per cell)'][cc] > 1:  # Display only if tracks exist
+        if para['scta_table']['#tracks (filtered for #tracks per cell)'][cc] > 0:  # Display only if tracks exist
             
             # Select data from a particular cell_id
             tempCellDdata = para['diff_coeffs_filtered_list'][para['diff_coeffs_filtered_list']['cell_id'] == para['scta_table']['cell_id'][cc]].reset_index(drop=True)
@@ -82,8 +82,8 @@ def plot_tracks_in_cells(para):
                 tmp_colindx = min(Dtrack / (para['plot_diff_hist_max'] * para['scta_vis_rangemax']), 1)
                 lineColor = myColorMap(tmp_colindx)
                 
-                # Select rows from tempCellTracks where 'track_id' matches tempCellTracks['track_id'][pp]
-                selected_rows = tempCellTracks[tempCellTracks['track_id'] == tempCellTracks['track_id'][pp]]
+                # Localisations of the track that Dtrack belongs to
+                selected_rows = tempCellTracks[tempCellTracks['track_id'] == tempCellDdata['track_id'][pp]]
                 x = selected_rows['x [µm]']/para['pixelsize']
                 y = selected_rows['y [µm]']/para['pixelsize'] 
                 

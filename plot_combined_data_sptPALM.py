@@ -156,7 +156,7 @@ def plot_stacked_diff_histo(comb_data, input_parameter):
 
             # Filter data_temp based on the copy number intervals
             data_temp = data_temp[(data_temp['copy_temp'] >= copy_interval_min) & 
-                      (data_temp['copy_temp'] < copy_interval_max)]
+                      (data_temp['copy_temp'] <= copy_interval_max)]
 
             # Plot histogram
             ax.hist(data_temp['diff_temp'], bins=10**edges, alpha=0.4) # edgecolor='lightgray', facecolor='lightgray')
