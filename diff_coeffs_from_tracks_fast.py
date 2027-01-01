@@ -49,16 +49,19 @@ def diff_coeffs_from_tracks_fast(tracks, para):
     
     start = time.time() 
 
+    # Share of the localisation error that is in the MSD of each track: 1 without
+    # gaps, less with gaps (see calculate_MSD)
+    error_share = np.ones(len(tracks_data))
+
     # For each tracklength in para
     for i, track_len in enumerate(para['tracklengths_steps']):
         # Find all tracks with a certain number of localisations per track
         idx = tracks_data.index[tracks_data['#_locs'] == track_len + 1].tolist()
         # If idx is not empty/false
         if idx: # implicit booleanness
-            tracks_data.loc[idx,'MSD'] = calculate_MSD(tracks_data.loc[idx,:],
-                                                       'x [µm]', 'y [µm]', track_len + 1,
-                                                       frame_col='frame',
-                                                       track_memory=para.get('track_memory', 0))
+            tracks_data.loc[idx,'MSD'], error_share[idx] = calculate_MSD(
+                tracks_data.loc[idx,:], 'x [µm]', 'y [µm]', track_len + 1,
+                frame_col='frame', track_memory=para.get('track_memory', 0))
     
     # How long did the MSD calculation take?
     end = time.time()
@@ -76,7 +79,8 @@ def diff_coeffs_from_tracks_fast(tracks, para):
     #     print('log error connection = 0')
     #     loc_error_correction = 0
 
-    tracks_data['D_coeff'] = tracks_data['MSD'] / (4 * para['frametime']) - loc_error_correction(para)
+    tracks_data['D_coeff'] = (tracks_data['MSD'] / (4 * para['frametime'])
+                              - error_share * loc_error_correction(para))
 
     # Create the histogram of diffusion coefficients as a function of track lengths
     if para['plot_option_axes'] == 'logarithmic':
@@ -149,6 +153,12 @@ def calculate_MSD(df, col_name1, col_name2, group_size, frame_col='frame', track
     leave raw otherwise). With the default track_memory=0 every step is 1 frame
     apart, so the correction divides by 1 and is a no-op.
 
+    The localisation error adds 4*loc_error^2 to the squared displacement of a step,
+    however many frames it spans, and the division above also divides this part. What
+    is left of it is the mean of 1/con over the steps (the error share), and only that
+    much may be subtracted from D. Subtracting all of it makes D too low: negative for
+    an immobile molecule with gaps.
+
     Parameters:
     df (DataFrame): data (sorted by track_id, frame), one track per group_size rows.
     col_name1, col_name2 (str): x and y position column names.
@@ -159,6 +169,7 @@ def calculate_MSD(df, col_name1, col_name2, group_size, frame_col='frame', track
 
     Returns:
     MSD (array): per-localisation MSD (the track's mean repeated group_size times).
+    error_share (array): share of the localisation error in it, repeated likewise.
     """
     # Extract the columns as NumPy arrays
     x_positions = df[col_name1].values
@@ -179,21 +190,21 @@ def calculate_MSD(df, col_name1, col_name2, group_size, frame_col='frame', track
     frame_diff = np.diff(reshaped_frames)                       # 'con' per step
     normalise = (frame_diff > 0) & (frame_diff <= track_memory + 1)
     denom = np.where(normalise, frame_diff, 1)                  # avoid div-by-zero
-    squared_displacements = np.where(normalise,
-                                     squared_displacements / denom,
-                                     squared_displacements)
+    squared_displacements = squared_displacements / denom
 
     MSD = squared_displacements.mean(axis = 1)
+    error_share = (1 / denom).mean(axis = 1)
 
     #Ensure that D_coff is showing up behind each localisation later
     MSD = np.repeat(MSD, group_size, axis = None)
+    error_share = np.repeat(error_share, group_size, axis = None)
 
-
-    return MSD
+    return MSD, error_share
 
 
 def loc_error_correction(para):
-    """What the localisation error adds to a diffusion coefficient (um^2/s), to be subtracted.
+    """What the localisation error adds to a diffusion coefficient (um^2/s) of a track without
+    gaps, to be subtracted. With gaps it adds less: see error_share in calculate_MSD.
     Zero if the switch 'correct_diff_calc_loc_error' of the simulation settings is off."""
     if not para.get('correct_diff_calc_loc_error', True):
         return 0
@@ -248,8 +259,10 @@ def diff_coeffs_per_track(tracks, para, locs_min=None, locs_max=None):
     # Mean single-frame MSD per track (skipna drops the first-row NaN step).
     msd_per_track = sq.groupby(trunc['track_id']).mean()
 
-    # Diffusion coefficient with localisation-error correction.
-    diff_coeffs = msd_per_track / (4 * frametime) - loc_error_correction(para)
+    # Diffusion coefficient with localisation-error correction. Dividing by con also
+    # divides the error in a step (see calculate_MSD): the mean of 1/con of it is left.
+    error_share = (1 / con).where(normalise, 1).where(con.notna()).groupby(trunc['track_id']).mean()
+    diff_coeffs = msd_per_track / (4 * frametime) - error_share * loc_error_correction(para)
 
     # Keep only tracks with at least locs_min localisations.
     keep = locs.index[locs >= locs_min]

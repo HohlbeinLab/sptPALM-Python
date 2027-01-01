@@ -100,6 +100,31 @@ def test_free_diffusion_and_localisation_error():
         assert np.allclose(per_track[in_range].astype(float), same[in_range].astype(float))
 
 
+def test_missing_localisations():
+    # A third of the localisations is missing. The error of a position (30 nm) is in a step once,
+    # however many frames the step spans: D is right also for molecules that hardly move.
+    rng = np.random.default_rng(1)
+    para = make_input(1, [1.0], [0], 1, loc_error=0.03, track_memory=3)
+    for D_true in (0.0, 0.2):
+        steps = rng.normal(0, np.sqrt(2 * D_true * para['frametime']), (20000, 12, 2))
+        positions = np.cumsum(steps, axis=1) + rng.normal(0, 0.03, steps.shape)
+        track_id, frame = np.nonzero(rng.random((20000, 12)) > 1 / 3)
+        tracks = pd.DataFrame({'x [µm]': positions[track_id, frame, 0], 'y [µm]': positions[track_id, frame, 1],
+                               'frame': frame, 'track_id': track_id})
+        # gaps of up to 3 frames only, as tracking with this memory makes them
+        gap = tracks.groupby('track_id')['frame'].diff().groupby(tracks['track_id']).max()
+        tracks = tracks[tracks['track_id'].map(gap <= 4)]
+        D, _ = quiet(diff_coeffs_from_tracks_fast, tracks, para)
+        D = D.drop_duplicates('track_id').set_index('track_id')
+        per_track = diff_coeffs_per_track(tracks, para, 2, 8).set_index('track_id')['diff_coeffs_filtered']
+        assert abs(D['D_coeff'].mean() - D_true) < 0.004, D['D_coeff'].mean()
+        assert abs(per_track.mean() - D_true) < 0.004, per_track.mean()
+        same = D['D_coeff'].reindex(per_track.index)
+        in_range = same.notna()
+        assert in_range.sum() > 5000
+        assert np.allclose(per_track[in_range].astype(float), same[in_range].astype(float))
+
+
 def test_wrong_number_of_rates_is_refused():
     for number_states, rates in ((2, [10]), (3, [10, 20]), (3, [10, 20, 30, 40]), (4, [10] * 5), (4, [10] * 7)):
         try:
